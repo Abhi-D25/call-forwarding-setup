@@ -1,0 +1,61 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    @apply bg-brand-paper text-brand-ink antialiased;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    min-height: 100dvh;
+  }
+
+  button {
+    touch-action: manipulation;
+  }
+
+  input[type="tel"],
+  input[type="text"] {
+    font-size: 16px; /* prevent iOS zoom on focus */
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply w-full rounded-2xl bg-brand-navy text-white font-semibold text-base
+           py-4 shadow-cta transition-all active:scale-[0.98]
+           disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none;
+  }
+
+  .btn-secondary {
+    @apply w-full rounded-2xl border-2 border-brand-line bg-white text-brand-ink font-semibold text-base
+           py-4 transition-all active:scale-[0.98];
+  }
+
+  .btn-ghost {
+    @apply rounded-xl text-brand-mute font-medium text-sm px-3 py-2
+           transition-colors hover:text-brand-navy active:text-brand-navyDark;
+  }
+
+  .card {
+    @apply bg-white rounded-2xl shadow-card border border-brand-line;
+  }
+
+  .card-tappable {
+    @apply card p-5 text-left w-full transition-all
+           active:scale-[0.97] hover:border-brand-blue hover:shadow-cta;
+  }
+
+  .pill {
+    @apply inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold;
+  }
+
+  .code-chip {
+    @apply inline-block font-mono text-sm bg-brand-ink/5 border border-brand-line
+           rounded-lg px-3 py-1.5 text-brand-ink;
+  }
+}
