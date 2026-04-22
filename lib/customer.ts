@@ -5,6 +5,7 @@ import { isValidEmail, isValidName } from "./validation";
 export type Customer = {
   name: string;
   email: string;
+  accountManagerId?: string;
 };
 
 const KEY = "rd.customer";
@@ -26,7 +27,15 @@ export function loadCustomer(): Customer | null {
     const parsed = JSON.parse(raw) as Customer;
     if (!parsed || typeof parsed !== "object") return null;
     if (!isValidName(parsed.name ?? "") || !isValidEmail(parsed.email ?? "")) return null;
-    return { name: parsed.name.trim(), email: parsed.email.trim() };
+    const accountManagerId =
+      typeof parsed.accountManagerId === "string" && parsed.accountManagerId.trim().length > 0
+        ? parsed.accountManagerId.trim()
+        : undefined;
+    return {
+      name: parsed.name.trim(),
+      email: parsed.email.trim(),
+      ...(accountManagerId ? { accountManagerId } : {}),
+    };
   } catch {
     return null;
   }

@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
+import { getAccountManagerById } from "@/lib/accountManagers";
+import { escapeHtml } from "@/lib/html";
+import { isValidEmail } from "@/lib/validation";
 
 export const runtime = "nodejs";
 
@@ -9,6 +12,7 @@ type GoLivePayload = {
   aiNumber: string; // 10 digits
   carrierName: string;
   forwardingLabels: string[];
+  accountManagerId?: string;
 };
 
 type IssuePayload = {
@@ -18,6 +22,7 @@ type IssuePayload = {
   carrierName: string;
   forwardingLabels: string[];
   message?: string;
+  accountManagerId?: string;
 };
 
 type Payload = GoLivePayload | IssuePayload;
@@ -26,19 +31,6 @@ function formatPhoneForDisplay(digits: string): string {
   const clean = digits.replace(/\D/g, "").slice(0, 10);
   if (clean.length !== 10) return digits;
   return `(${clean.slice(0, 3)}) ${clean.slice(3, 6)}-${clean.slice(6)}`;
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function isValidEmail(input: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.trim());
 }
 
 function validate(body: unknown): Payload | { error: string } {
@@ -62,11 +54,17 @@ function validate(body: unknown): Payload | { error: string } {
   }
   if (!Array.isArray(b.forwardingLabels)) return { error: "Invalid forwardingLabels" };
 
+  const accountManagerId =
+    typeof b.accountManagerId === "string" && b.accountManagerId.trim().length > 0
+      ? b.accountManagerId.trim()
+      : undefined;
+
   const base = {
     customer: { name: c.name.trim(), email: c.email.trim() },
     aiNumber: b.aiNumber.replace(/\D/g, "").slice(0, 10),
     carrierName: b.carrierName,
     forwardingLabels: b.forwardingLabels.filter((x): x is string => typeof x === "string"),
+    ...(accountManagerId ? { accountManagerId } : {}),
   };
 
   if (b.type === "goLive") {
@@ -77,7 +75,10 @@ function validate(body: unknown): Payload | { error: string } {
   return { type: "issue", ...base, message: message || undefined };
 }
 
-function renderGoLive(p: GoLivePayload): { subject: string; html: string; text: string } {
+function renderGoLive(
+  p: GoLivePayload,
+  amName: string | null
+): { subject: string; html: string; text: string } {
   const pretty = formatPhoneForDisplay(p.aiNumber);
   const subject = `✅ Live: ${p.customer.name} — ${p.carrierName} — ${pretty}`;
 
@@ -87,6 +88,7 @@ function renderGoLive(p: GoLivePayload): { subject: string; html: string; text: 
     `Customer`,
     `  Name:   ${p.customer.name}`,
     `  Email:  ${p.customer.email}`,
+    ...(amName ? [`  Account manager: ${amName}`] : []),
     ``,
     `Forwarding setup`,
     `  Carrier:        ${p.carrierName}`,
@@ -107,6 +109,7 @@ function renderGoLive(p: GoLivePayload): { subject: string; html: string; text: 
         <table style="width: 100%; font-size: 14px; border-collapse: collapse;">
           <tr><td style="padding: 6px 0; color: #64748b; width: 140px;">Customer</td><td style="padding: 6px 0; font-weight: 600;">${escapeHtml(p.customer.name)}</td></tr>
           <tr><td style="padding: 6px 0; color: #64748b;">Email</td><td style="padding: 6px 0;"><a href="mailto:${escapeHtml(p.customer.email)}" style="color: #2563eb; text-decoration: none;">${escapeHtml(p.customer.email)}</a></td></tr>
+          ${amName ? `<tr><td style="padding: 6px 0; color: #64748b;">Account manager</td><td style="padding: 6px 0; font-weight: 600;">${escapeHtml(amName)}</td></tr>` : ""}
           <tr><td style="padding: 6px 0; color: #64748b;">Carrier</td><td style="padding: 6px 0; font-weight: 600;">${escapeHtml(p.carrierName)}</td></tr>
           <tr><td style="padding: 6px 0; color: #64748b;">AI number</td><td style="padding: 6px 0; font-family: ui-monospace, Menlo, monospace;">${escapeHtml(pretty)}</td></tr>
           <tr><td style="padding: 6px 0; color: #64748b;">Rules activated</td><td style="padding: 6px 0;">${escapeHtml(p.forwardingLabels.join(", ") || "—")}</td></tr>
@@ -125,7 +128,10 @@ function renderGoLive(p: GoLivePayload): { subject: string; html: string; text: 
   return { subject, html, text };
 }
 
-function renderIssue(p: IssuePayload): { subject: string; html: string; text: string } {
+function renderIssue(
+  p: IssuePayload,
+  amName: string | null
+): { subject: string; html: string; text: string } {
   const pretty = formatPhoneForDisplay(p.aiNumber);
   const subject = `🚨 Setup Issue: ${p.customer.name} — ${p.carrierName} — ${pretty}`;
 
@@ -135,6 +141,7 @@ function renderIssue(p: IssuePayload): { subject: string; html: string; text: st
     `Customer`,
     `  Name:   ${p.customer.name}`,
     `  Email:  ${p.customer.email}`,
+    ...(amName ? [`  Account manager: ${amName}`] : []),
     ``,
     `Forwarding setup attempted`,
     `  Carrier:        ${p.carrierName}`,
@@ -156,6 +163,7 @@ function renderIssue(p: IssuePayload): { subject: string; html: string; text: st
         <table style="width: 100%; font-size: 14px; border-collapse: collapse;">
           <tr><td style="padding: 6px 0; color: #64748b; width: 140px;">Customer</td><td style="padding: 6px 0; font-weight: 600;">${escapeHtml(p.customer.name)}</td></tr>
           <tr><td style="padding: 6px 0; color: #64748b;">Email</td><td style="padding: 6px 0;"><a href="mailto:${escapeHtml(p.customer.email)}" style="color: #2563eb; text-decoration: none;">${escapeHtml(p.customer.email)}</a></td></tr>
+          ${amName ? `<tr><td style="padding: 6px 0; color: #64748b;">Account manager</td><td style="padding: 6px 0; font-weight: 600;">${escapeHtml(amName)}</td></tr>` : ""}
           <tr><td style="padding: 6px 0; color: #64748b;">Carrier</td><td style="padding: 6px 0; font-weight: 600;">${escapeHtml(p.carrierName)}</td></tr>
           <tr><td style="padding: 6px 0; color: #64748b;">AI number</td><td style="padding: 6px 0; font-family: ui-monospace, Menlo, monospace;">${escapeHtml(pretty)}</td></tr>
           <tr><td style="padding: 6px 0; color: #64748b;">Rules attempted</td><td style="padding: 6px 0;">${escapeHtml(p.forwardingLabels.join(", ") || "—")}</td></tr>
@@ -205,14 +213,20 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: result.error }, { status: 400 });
   }
 
-  const rendered = result.type === "goLive" ? renderGoLive(result) : renderIssue(result);
+  const manager = getAccountManagerById(result.accountManagerId);
+  const ccList = manager ? [cc, manager.email] : [cc];
+
+  const rendered =
+    result.type === "goLive"
+      ? renderGoLive(result, manager?.name ?? null)
+      : renderIssue(result, manager?.name ?? null);
 
   try {
     const resend = new Resend(apiKey);
     const send = await resend.emails.send({
       from,
       to: [to],
-      cc: [cc],
+      cc: ccList,
       replyTo: result.customer.email,
       subject: rendered.subject,
       html: rendered.html,

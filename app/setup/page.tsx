@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Carrier, FORWARDING_TYPE_LABELS, ForwardingType, getCarrier } from "@/lib/carriers";
 import { isValidPhone, normalizePhone } from "@/lib/format";
 import { Customer, loadCustomer } from "@/lib/customer";
-import { CALENDAR_URL, notifyGoLive, notifyIssue } from "@/lib/notifications";
+import { CALENDAR_URL, notifyGoLive, notifyIssue, scheduleSupportCall } from "@/lib/notifications";
 import { SetupHeader } from "@/components/SetupHeader";
 import { PhoneTypePicker } from "@/components/PhoneTypePicker";
 import { CarrierGrid } from "@/components/CarrierGrid";
@@ -160,6 +160,7 @@ function SetupInner() {
       aiNumber,
       carrierName: carrier.name,
       forwardingLabels,
+      accountManagerId: customer.accountManagerId,
     });
     setSubmittingLive(false);
     if (!result.ok) {
@@ -170,22 +171,28 @@ function SetupInner() {
     goTo("done");
   };
 
-  const handleReportIssueSubmit = async (message: string) => {
+  const handleReportIssueSubmit = async (message: string, startIso: string) => {
     if (!carrier) return { ok: false, error: "Missing carrier context" };
-    const result = await notifyIssue({
+    const ctx = {
       customer,
       aiNumber,
       carrierName: carrier.name,
       forwardingLabels,
       message: message || undefined,
-    });
-    if (!result.ok) {
+      accountManagerId: customer.accountManagerId,
+    };
+    const [notifyRes, scheduleRes] = await Promise.all([
+      notifyIssue(ctx),
+      scheduleSupportCall({ ...ctx, startIso }),
+    ]);
+    if (!notifyRes.ok) {
       return { ok: false, error: "We couldn't send the report. Please try again." };
     }
-    // Send them to the calendar (new tab) and close the modal
-    window.open(CALENDAR_URL, "_blank", "noopener,noreferrer");
-    setReportOpen(false);
-    return { ok: true };
+    if (scheduleRes.ok) {
+      return { ok: true, meetLink: scheduleRes.meetLink, startIso: scheduleRes.startIso };
+    }
+    // Notify went through but calendar failed — let the customer book manually.
+    return { ok: true, fallbackUrl: CALENDAR_URL };
   };
 
   return (

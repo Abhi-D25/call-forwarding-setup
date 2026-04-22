@@ -27,17 +27,27 @@ function WelcomeInner() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [aiNumber, setAiNumber] = useState("");
+  const [accountManagerId, setAccountManagerId] = useState<string | undefined>(undefined);
   const [submitted, setSubmitted] = useState(false);
 
-  // Rehydrate previously-entered customer info if they come back
+  // Rehydrate previously-entered customer info if they come back, then apply
+  // any URL overrides (AM-generated links take precedence so re-sent links
+  // always reflect the latest values).
   useEffect(() => {
     const existing = loadCustomer();
     if (existing) {
       setName(existing.name);
       setEmail(existing.email);
+      if (existing.accountManagerId) setAccountManagerId(existing.accountManagerId);
     }
-    const fromUrl = params.get("aiNumber");
-    if (fromUrl) setAiNumber(normalizePhone(fromUrl));
+    const urlAi = params.get("aiNumber");
+    if (urlAi) setAiNumber(normalizePhone(urlAi));
+    const urlName = params.get("name");
+    if (urlName && isValidName(urlName)) setName(urlName.trim());
+    const urlEmail = params.get("email");
+    if (urlEmail && isValidEmail(urlEmail)) setEmail(urlEmail.trim());
+    const urlAm = params.get("am");
+    if (urlAm && urlAm.trim().length > 0) setAccountManagerId(urlAm.trim());
   }, [params]);
 
   const errors: Errors = {};
@@ -51,7 +61,11 @@ function WelcomeInner() {
   const start = () => {
     setSubmitted(true);
     if (!valid) return;
-    saveCustomer({ name: name.trim(), email: email.trim() });
+    saveCustomer({
+      name: name.trim(),
+      email: email.trim(),
+      ...(accountManagerId ? { accountManagerId } : {}),
+    });
     const q = new URLSearchParams({
       aiNumber: normalizePhone(aiNumber),
       step: "phoneType",
